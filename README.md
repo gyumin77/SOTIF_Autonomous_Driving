@@ -6,7 +6,7 @@
 
 <p align="center"><img src="assets/demo/gazebo_driving.gif" width="720" alt="Gazebo 트랙에서 자율주행 차량이 주행하는 시연 영상"></p>
 
-<p align="center"><i>Gazebo 기반 자율주행 시뮬레이션 — 실제 주행 영상에서 변환한 반복 재생 GIF</i></p>
+<p align="center"><i>Gazebo 기반 자율주행 시뮬레이션  GIF</i></p>
 
 | 복합 시험 조건 | 기존 완주율 | 최종 누적 완주율 | 기록상 개선 폭 |
 |:---:|:---:|:---:|:---:|
