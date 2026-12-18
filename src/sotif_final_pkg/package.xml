@@ -1,0 +1,24 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>sotif_final_pkg</name>
+  <version>1.0.0</version>
+  <description>Preserved experimental Gazebo SOTIF filter, adaptive preprocessing and R7 lane maintenance nodes.</description>
+  <maintainer email="maintainer@example.invalid">Project maintainer</maintainer>
+  <license>See original component source notices</license>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <exec_depend>ament_index_python</exec_depend>
+  <exec_depend>launch</exec_depend>
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
+  <exec_depend>geometry_msgs</exec_depend>
+  <exec_depend>rosgraph_msgs</exec_depend>
+  <exec_depend>std_srvs</exec_depend>
+  <exec_depend>cv_bridge</exec_depend>
+  <exec_depend>interfaces_pkg</exec_depend>
+  <exec_depend>camera_perception_pkg</exec_depend>
+  <exec_depend>simulation_pkg</exec_depend>
+  <exec_depend>python3-numpy</exec_depend>
+  <exec_depend>python3-opencv</exec_depend>
+  <exec_depend>python3-scipy</exec_depend>
+  <export><build_type>ament_cmake</build_type></export>
+</package>

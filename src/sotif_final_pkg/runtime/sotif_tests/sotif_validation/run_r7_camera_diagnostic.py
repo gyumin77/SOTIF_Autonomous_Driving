@@ -1,0 +1,103 @@
+"""Repeat the R1 nominal trial with exact-stamp camera and odometry evidence."""
+import argparse
+import shutil
+import fcntl
+from pathlib import Path
+import subprocess
+import sys
+import time
+
+import d1_environment as env
+from run_d2_nominal_r1 import LOCK
+
+TOPICS = ('/sotif/adaptive_gamma/enhanced_image_raw', '/detections', '/odom', '/clock')
+
+TOPICS = TOPICS + (
+    '/camera/image_raw',
+    '/camera/camera_info',
+    '/sotif/camera/image_raw',
+)
+
+
+def capture(output, plugin, case, limit):
+    output.mkdir(parents=True, exist_ok=False)
+    model = output/'prius_d2_r1.sdf'
+    shutil.copy2(plugin, model)
+    runtime = recorder = shadow = None
+    try:
+        runtime, child_env = env.start(output, model)
+        ros_bag = ['ros2', 'bag', 'record', '-o', str(output/'input_bag'), *TOPICS]
+        env.persist(output/'rosbag_command.json', ros_bag)
+        with (output/'rosbag.log').open('x') as out:
+            recorder = subprocess.Popen(ros_bag, env=child_env, cwd=env.ROOT, stdout=out,
+                                        stderr=subprocess.STDOUT, start_new_session=True)
+        deadline = time.monotonic()+8.
+        while not (output/'input_bag').exists() and recorder.poll() is None and time.monotonic()<deadline:
+            time.sleep(.05)
+        if not (output/'input_bag').exists() or recorder.poll() is not None:
+            raise RuntimeError('Rosbag recorder failed to initialize')
+        shadow_command = [
+            sys.executable,
+            '-B',
+            '-u',
+            str(env.HERE/'d2_r7/r7_shadow.py'),
+            '--log',
+            str(output/'r7_shadow.jsonl')
+        ]
+
+        env.persist(
+            output/'shadow_command.json',
+            shadow_command
+        )
+
+        with (output/'shadow_process.log').open('x') as out:
+
+            shadow = subprocess.Popen(
+                shadow_command,
+                env=child_env,
+                cwd=env.ROOT,
+                stdout=out,
+                stderr=subprocess.STDOUT,
+                start_new_session=True
+            )
+
+        deadline = time.monotonic()+15.
+
+        while (
+            not (output/'r7_shadow.jsonl').exists()
+            and shadow.poll() is None
+            and time.monotonic()<deadline
+        ):
+            time.sleep(.1)
+
+        if (
+            shadow.poll() is not None
+            or not (output/'r7_shadow.jsonl').exists()
+        ):
+            raise RuntimeError(
+                'R7 shadow initialization failed'
+            )
+
+        command = [sys.executable, '-B', '-u', str(env.HERE/'run_d2_nominal_r1.py'), str(output),
+                   '--inner', '--case', case, '--limit', str(limit)]
+        env.persist(output/'inner_command.json', command)
+        with (output/'trial.log').open('x') as out:
+            subprocess.run(command, env=child_env, cwd=env.ROOT, stdout=out, stderr=subprocess.STDOUT,
+                           check=True, timeout=limit+90.)
+    finally:
+        env.stop(shadow)
+        env.stop(recorder)
+        env.stop(runtime)
+        env.clean_owned(output)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('output', type=Path)
+    parser.add_argument('--model', type=Path, required=True)
+    parser.add_argument('--case', default='CASE_1996')
+    parser.add_argument('--limit', type=float, default=110.)
+    args = parser.parse_args()
+    with LOCK.open('r') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        capture(args.output.resolve(), args.model.resolve(strict=True), args.case, args.limit)

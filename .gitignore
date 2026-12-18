@@ -1,0 +1,29 @@
+# ROS2 colcon artifacts (repository root)
+/build/
+/install/
+/log/
+
+# IDE, environment and Python caches
+.vscode/
+.idea/
+.venv/
+.venv-*/
+venv/
+__pycache__/
+.pytest_cache/
+.mypy_cache/
+*.pyo
+
+# Source .pyc files in the distributed packages are intentional runtime libraries.
+# Do NOT globally ignore *.pyc.
+
+# Generated experiment output (keep source test-case catalog and user-selected results)
+/sotif_final_runs/
+/validation_results/
+/results_run*/
+/*.log
+*.bak
+
+# OS files
+.DS_Store
+Thumbs.db

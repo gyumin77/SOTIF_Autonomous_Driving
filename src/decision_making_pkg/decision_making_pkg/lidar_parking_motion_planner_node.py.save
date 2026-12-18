@@ -1,0 +1,704 @@
+import math
+import statistics
+import time
+
+import rclpy
+from rclpy.node import Node
+from rclpy.qos import QoSProfile, qos_profile_sensor_data
+
+from sensor_msgs.msg import LaserScan
+from interfaces_pkg.msg import MotionCommand
+
+
+# =========================================================
+# 기본 토픽
+# =========================================================
+
+SCAN_TOPIC = "scan"
+CONTROL_TOPIC = "topic_control_signal"
+
+
+# =========================================================
+# 초기 주차 파라미터
+#
+# 차량 크기: 0.99m × 0.55m
+# 주차 공간: 1.50m × 0.95m
+#
+# 실제 주행 후 아래 시간값을 조금씩 조절하면 됨
+# =========================================================
+
+TIMER_PERIOD = 0.05
+
+
+# 라이다 전방 범위
+FRONT_CENTER_DEG = 0.0
+FRONT_HALF_ANGLE_DEG = 8.0
+
+# 이 거리 이하로 앞 물체가 들어오면 주차 시작
+PARKING_START_DISTANCE = 0.80
+
+# 이 거리보다 가까우면 주차를 시작하지 않고 긴급 정지
+MIN_SAFE_DISTANCE = 0.30
+
+# 몇 회 연속 거리 조건을 만족해야 주차를 시작할지
+REQUIRED_DETECTION_COUNT = 3
+
+# 전방 거리 계산에 필요한 최소 라이다 포인트 수
+MIN_VALID_SCAN_POINTS = 3
+
+
+# =========================================================
+# 조향값
+# =========================================================
+
+STEERING_LEFT = -7
+STEERING_CENTER = 0
+STEERING_RIGHT = 7
+
+
+# =========================================================
+# 속도값
+#
+# 후진은 음수 속도를 사용하는 것으로 가정
+# =========================================================
+
+APPROACH_SPEED = 45
+
+FORWARD_SPEED = 55
+REVERSE_SPEED = -50
+SLOW_REVERSE_SPEED = -40
+
+EXIT_SPEED = 55
+
+
+# =========================================================
+# 단계별 동작 시간
+# =========================================================
+
+# 전진하면서 왼쪽 조향
+FORWARD_LEFT_TIME = 1.20
+
+# 전진에서 후진으로 바꾸기 전 정지
+STOP_BEFORE_REVERSE_TIME = 0.40
+
+# 후진하면서 오른쪽 조향
+REVERSE_RIGHT_TIME = 1.80
+
+# 바퀴 중앙으로 놓고 추가 후진
+REVERSE_STRAIGHT_TIME = 0.80
+
+# 주차 완료 후 대기
+PARKED_WAIT_TIME = 2.00
+
+# 전진하면서 오른쪽으로 출차
+EXIT_FORWARD_RIGHT_TIME = 1.60
+
+# 출차 후 직진
+EXIT_FORWARD_STRAIGHT_TIME = 0.90
+
+
+class LidarParkingMotionPlannerNode(Node):
+
+    def __init__(self):
+        super().__init__("lidar_parking_motion_planner_node")
+
+        # -------------------------------------------------
+        # ROS 파라미터
+        # 실행 명령에서 값을 바꿀 수 있도록 설정
+        # -------------------------------------------------
+
+        self.scan_topic = self.declare_parameter(
+            "scan_topic",
+            SCAN_TOPIC
+        ).value
+
+        self.control_topic = self.declare_parameter(
+            "control_topic",
+            CONTROL_TOPIC
+        ).value
+
+        self.front_center_deg = float(
+            self.declare_parameter(
+                "front_center_deg",
+                FRONT_CENTER_DEG
+            ).value
+        )
+
+        self.front_half_angle_deg = float(
+            self.declare_parameter(
+                "front_half_angle_deg",
+                FRONT_HALF_ANGLE_DEG
+            ).value
+        )
+
+        self.parking_start_distance = float(
+            self.declare_parameter(
+                "parking_start_distance",
+                PARKING_START_DISTANCE
+            ).value
+        )
+
+        self.min_safe_distance = float(
+            self.declare_parameter(
+                "min_safe_distance",
+                MIN_SAFE_DISTANCE
+            ).value
+        )
+
+        self.required_detection_count = int(
+            self.declare_parameter(
+                "required_detection_count",
+                REQUIRED_DETECTION_COUNT
+            ).value
+        )
+
+        # -------------------------------------------------
+        # 제어 파라미터
+        # -------------------------------------------------
+
+        self.steering_left = int(
+            self.declare_parameter(
+                "steering_left",
+                STEERING_LEFT
+            ).value
+        )
+
+        self.steering_right = int(
+            self.declare_parameter(
+                "steering_right",
+                STEERING_RIGHT
+            ).value
+        )
+
+        self.approach_speed = int(
+            self.declare_parameter(
+                "approach_speed",
+                APPROACH_SPEED
+            ).value
+        )
+
+        self.forward_speed = int(
+            self.declare_parameter(
+                "forward_speed",
+                FORWARD_SPEED
+            ).value
+        )
+
+        self.reverse_speed = int(
+            self.declare_parameter(
+                "reverse_speed",
+                REVERSE_SPEED
+            ).value
+        )
+
+        self.slow_reverse_speed = int(
+            self.declare_parameter(
+                "slow_reverse_speed",
+                SLOW_REVERSE_SPEED
+            ).value
+        )
+
+        self.exit_speed = int(
+            self.declare_parameter(
+                "exit_speed",
+                EXIT_SPEED
+            ).value
+        )
+
+        # -------------------------------------------------
+        # 시간 파라미터
+        # -------------------------------------------------
+
+        self.forward_left_time = float(
+            self.declare_parameter(
+                "forward_left_time",
+                FORWARD_LEFT_TIME
+            ).value
+        )
+
+        self.stop_before_reverse_time = float(
+            self.declare_parameter(
+                "stop_before_reverse_time",
+                STOP_BEFORE_REVERSE_TIME
+            ).value
+        )
+
+        self.reverse_right_time = float(
+            self.declare_parameter(
+                "reverse_right_time",
+                REVERSE_RIGHT_TIME
+            ).value
+        )
+
+        self.reverse_straight_time = float(
+            self.declare_parameter(
+                "reverse_straight_time",
+                REVERSE_STRAIGHT_TIME
+            ).value
+        )
+
+        self.parked_wait_time = float(
+            self.declare_parameter(
+                "parked_wait_time",
+                PARKED_WAIT_TIME
+            ).value
+        )
+
+        self.exit_forward_right_time = float(
+            self.declare_parameter(
+                "exit_forward_right_time",
+                EXIT_FORWARD_RIGHT_TIME
+            ).value
+        )
+
+        self.exit_forward_straight_time = float(
+            self.declare_parameter(
+                "exit_forward_straight_time",
+                EXIT_FORWARD_STRAIGHT_TIME
+            ).value
+        )
+
+        # -------------------------------------------------
+        # 상태 변수
+        # -------------------------------------------------
+
+        self.front_distance = None
+        self.detection_count = 0
+
+        self.state = "SEARCH"
+        self.state_start_time = self.get_clock().now()
+
+        self.steering_command = 0
+        self.left_speed_command = 0
+        self.right_speed_command = 0
+
+        self.last_log_time = 0.0
+
+        # -------------------------------------------------
+        # Subscriber
+        #
+        # LaserScan은 SensorData QoS를 사용하는 것이 안전함
+        # -------------------------------------------------
+
+        self.scan_subscriber = self.create_subscription(
+            LaserScan,
+            self.scan_topic,
+            self.scan_callback,
+            qos_profile_sensor_data
+        )
+
+        # -------------------------------------------------
+        # Publisher
+        # -------------------------------------------------
+
+        control_qos = QoSProfile(depth=1)
+
+        self.control_publisher = self.create_publisher(
+            MotionCommand,
+            self.control_topic,
+            control_qos
+        )
+
+        # -------------------------------------------------
+        # Timer
+        # -------------------------------------------------
+
+        self.timer = self.create_timer(
+            TIMER_PERIOD,
+            self.timer_callback
+        )
+
+        self.get_logger().info(
+            "Lidar parking motion planner started"
+        )
+
+        self.get_logger().info(
+            f"Parking starts when front distance <= "
+            f"{self.parking_start_distance:.2f} m"
+        )
+
+    # =====================================================
+    # 라이다 데이터 처리
+    # =====================================================
+
+    def scan_callback(self, msg: LaserScan):
+
+        front_ranges = []
+
+        for index, distance in enumerate(msg.ranges):
+
+            if not math.isfinite(distance):
+                continue
+
+            if distance < msg.range_min:
+                continue
+
+            if distance > msg.range_max:
+                continue
+
+            angle_rad = (
+                msg.angle_min
+                + index * msg.angle_increment
+            )
+
+            angle_deg = math.degrees(angle_rad)
+
+            # -180도부터 180도 사이로 각도 차이 정규화
+            relative_angle = (
+                (
+                    angle_deg
+                    - self.front_center_deg
+                    + 180.0
+                )
+                % 360.0
+            ) - 180.0
+
+            if (
+                abs(relative_angle)
+                <= self.front_half_angle_deg
+            ):
+                front_ranges.append(distance)
+
+        if len(front_ranges) >= MIN_VALID_SCAN_POINTS:
+            # 순간적으로 튀는 최솟값 대신 중앙값 사용
+            self.front_distance = statistics.median(
+                front_ranges
+            )
+
+        else:
+            self.front_distance = None
+
+    # =====================================================
+    # 주차 상태 제어
+    # =====================================================
+
+    def timer_callback(self):
+
+        elapsed = self.get_state_elapsed_time()
+
+        # -------------------------------------------------
+        # 0단계: 앞 물체 탐색
+        # -------------------------------------------------
+
+        if self.state == "SEARCH":
+
+            if self.front_distance is None:
+                # 라이다 데이터가 없으면 움직이지 않음
+                self.detection_count = 0
+                self.set_motion(
+                    STEERING_CENTER,
+                    0
+                )
+
+            elif self.front_distance < self.min_safe_distance:
+                # 너무 가까우면 긴급 정지
+                self.detection_count = 0
+                self.set_motion(
+                    STEERING_CENTER,
+                    0
+                )
+
+                self.log_warning_throttled(
+                    f"EMERGENCY STOP: "
+                    f"{self.front_distance:.3f} m"
+                )
+
+            elif (
+                self.front_distance
+                <= self.parking_start_distance
+            ):
+                # 설정 거리 안에 들어오면 일단 정지한 뒤
+                # 연속 검출 횟수 확인
+                self.set_motion(
+                    STEERING_CENTER,
+                    0
+                )
+
+                self.detection_count += 1
+
+                if (
+                    self.detection_count
+                    >= self.required_detection_count
+                ):
+                    self.change_state(
+                        "FORWARD_LEFT"
+                    )
+
+            else:
+                # 목표 물체에 접근
+                self.detection_count = 0
+
+                self.set_motion(
+                    STEERING_CENTER,
+                    self.approach_speed
+                )
+
+        # -------------------------------------------------
+        # 1단계: 전진하면서 왼쪽 조향
+        # -------------------------------------------------
+
+        elif self.state == "FORWARD_LEFT":
+
+            self.set_motion(
+                self.steering_left,
+                self.forward_speed
+            )
+
+            if elapsed >= self.forward_left_time:
+                self.change_state(
+                    "STOP_BEFORE_REVERSE"
+                )
+
+        # -------------------------------------------------
+        # 2단계: 후진 전 잠시 정지
+        # -------------------------------------------------
+
+        elif self.state == "STOP_BEFORE_REVERSE":
+
+            self.set_motion(
+                STEERING_CENTER,
+                0
+            )
+
+            if (
+                elapsed
+                >= self.stop_before_reverse_time
+            ):
+                self.change_state(
+                    "REVERSE_RIGHT"
+                )
+
+        # -------------------------------------------------
+        # 3단계: 후진하면서 오른쪽 조향
+        # -------------------------------------------------
+
+        elif self.state == "REVERSE_RIGHT":
+
+            self.set_motion(
+                self.steering_right,
+                self.reverse_speed
+            )
+
+            if elapsed >= self.reverse_right_time:
+                self.change_state(
+                    "REVERSE_STRAIGHT"
+                )
+
+        # -------------------------------------------------
+        # 4단계: 중앙 조향으로 추가 후진
+        # -------------------------------------------------
+
+        elif self.state == "REVERSE_STRAIGHT":
+
+            self.set_motion(
+                STEERING_CENTER,
+                self.slow_reverse_speed
+            )
+
+            if (
+                elapsed
+                >= self.reverse_straight_time
+            ):
+                self.change_state(
+                    "PARKED"
+                )
+
+        # -------------------------------------------------
+        # 5단계: 주차 완료 후 정지
+        # -------------------------------------------------
+
+        elif self.state == "PARKED":
+
+            self.set_motion(
+                STEERING_CENTER,
+                0
+            )
+
+            if elapsed >= self.parked_wait_time:
+                self.change_state(
+                    "EXIT_FORWARD_RIGHT"
+                )
+
+        # -------------------------------------------------
+        # 6단계: 전진하면서 오른쪽으로 출차
+        # -------------------------------------------------
+
+        elif self.state == "EXIT_FORWARD_RIGHT":
+
+            self.set_motion(
+                self.steering_right,
+                self.exit_speed
+            )
+
+            if (
+                elapsed
+                >= self.exit_forward_right_time
+            ):
+                self.change_state(
+                    "EXIT_FORWARD_STRAIGHT"
+                )
+
+        # -------------------------------------------------
+        # 7단계: 출차 후 직진
+        # -------------------------------------------------
+
+        elif self.state == "EXIT_FORWARD_STRAIGHT":
+
+            self.set_motion(
+                STEERING_CENTER,
+                self.exit_speed
+            )
+
+            if (
+                elapsed
+                >= self.exit_forward_straight_time
+            ):
+                self.change_state(
+                    "DONE"
+                )
+
+        # -------------------------------------------------
+        # 8단계: 모든 동작 종료
+        # -------------------------------------------------
+
+        elif self.state == "DONE":
+
+            self.set_motion(
+                STEERING_CENTER,
+                0
+            )
+
+        else:
+            # 알 수 없는 상태이면 안전 정지
+            self.set_motion(
+                STEERING_CENTER,
+                0
+            )
+
+        self.publish_motion()
+        self.print_status()
+
+    # =====================================================
+    # 상태 전환
+    # =====================================================
+
+    def change_state(self, next_state):
+
+        self.state = next_state
+        self.state_start_time = self.get_clock().now()
+
+        self.get_logger().warn(
+            f"PARKING STATE -> {next_state}"
+        )
+
+    def get_state_elapsed_time(self):
+
+        duration = (
+            self.get_clock().now()
+            - self.state_start_time
+        )
+
+        return duration.nanoseconds / 1_000_000_000.0
+
+    # =====================================================
+    # 차량 명령
+    # =====================================================
+
+    def set_motion(self, steering, speed):
+
+        self.steering_command = int(steering)
+        self.left_speed_command = int(speed)
+        self.right_speed_command = int(speed)
+
+    def publish_motion(self):
+
+        command_msg = MotionCommand()
+
+        command_msg.steering = (
+            self.steering_command
+        )
+
+        command_msg.left_speed = (
+            self.left_speed_command
+        )
+
+        command_msg.right_speed = (
+            self.right_speed_command
+        )
+
+        self.control_publisher.publish(
+            command_msg
+        )
+
+    # =====================================================
+    # 로그
+    # =====================================================
+
+    def print_status(self):
+
+        current_time = time.monotonic()
+
+        if current_time - self.last_log_time < 0.5:
+            return
+
+        self.last_log_time = current_time
+
+        if self.front_distance is None:
+            distance_text = "None"
+        else:
+            distance_text = (
+                f"{self.front_distance:.3f} m"
+            )
+
+        self.get_logger().info(
+            f"state={self.state}, "
+            f"front={distance_text}, "
+            f"detect_count={self.detection_count}, "
+            f"steering={self.steering_command}, "
+            f"left_speed={self.left_speed_command}, "
+            f"right_speed={self.right_speed_command}"
+        )
+
+    def log_warning_throttled(self, text):
+
+        current_time = time.monotonic()
+
+        if current_time - self.last_log_time < 0.5:
+            return
+
+        self.last_log_time = current_time
+        self.get_logger().warn(text)
+
+
+def main(args=None):
+
+    rclpy.init(args=args)
+
+    node = LidarParkingMotionPlannerNode()
+
+    try:
+        rclpy.spin(node)
+
+    except KeyboardInterrupt:
+        print("\nshutdown\n")
+
+    finally:
+        # 종료 직전에 정지 명령 발행
+        node.set_motion(
+            STEERING_CENTER,
+            0
+        )
+
+        for _ in range(3):
+            node.publish_motion()
+            time.sleep(0.05)
+
+        node.destroy_node()
+
+        if rclpy.ok():
+            rclpy.shutdown()
+
+
+if __name__ == "__main__":
+    main()
+

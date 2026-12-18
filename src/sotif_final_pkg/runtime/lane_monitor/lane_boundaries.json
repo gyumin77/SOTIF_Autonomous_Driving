@@ -1,0 +1,31 @@
+{
+  "format": "ai-driving-lane-map-v1",
+  "geometry": {
+    "world": "/home/user/AI_driving/src/simulation_pkg/worlds/track.world",
+    "world_sha256": "e261f5125eca14704322a893347d6636737874f0d8dd712d7b37f41b4e7a23d4",
+    "image": "/home/user/AI_driving/src/simulation_pkg/models/race_track/materials/textures/track.png",
+    "image_sha256": "e2bee2fcbe7a6128568719b75203e71c52ec3a8332bd11f62e33d2114a6b96a2",
+    "image_width": 1181,
+    "image_height": 885,
+    "size_x_m": 53.83,
+    "size_y_m": 40.473,
+    "origin_x_m": 0.0,
+    "origin_y_m": 0.0,
+    "yaw_rad": 1.57,
+    "uv_orientation_reviewed": false,
+    "world_odom_alignment_reviewed": false
+  },
+  "boundaries_px": {
+    "outer": [
+      [
+        1055,
+        320
+      ]
+    ],
+    "inner": [],
+    "divider": []
+  },
+  "lane2_side": "unverified",
+  "manual_line_reviewed": false,
+  "notes": "Outer, inner and divider are manual estimates. Not a certified physical lane boundary map."
+}

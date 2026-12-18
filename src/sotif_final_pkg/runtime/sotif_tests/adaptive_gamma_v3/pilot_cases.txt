@@ -1,0 +1,8 @@
+# 2-lap / <=3 attempts per case. Same 7 CASEs for fixed and adaptive.
+CASE_1996
+CASE_3195
+CASE_6003
+CASE_6015
+CASE_6027
+CASE_1066
+CASE_2263

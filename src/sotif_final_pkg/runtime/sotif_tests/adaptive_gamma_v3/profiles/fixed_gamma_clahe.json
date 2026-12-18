@@ -1,0 +1,56 @@
+{
+  "pause_service": "/pause_physics",
+  "unpause_service": "/unpause_physics",
+  "reset_service": "/reset_world",
+  "clock_topic": "/clock",
+  "odom_topic": "/odom",
+  "camera_original_topic": "/camera/image_raw",
+  "camera_modified_topic": "/sotif/camera/image_raw",
+  "vehicle_model": "ego_vehicle",
+  "lane_map": "lane_monitor/data/lane_boundaries.json",
+  "trajectory": "sotif_tests/driving_experiments/reference_trajectory_candidate.json",
+  "lane": "outer",
+  "yolo_node_name": "yolov8_node",
+  "yolo_model": "/home/user/AI_driving/best.pt",
+  "sidecar_script": "sotif_tests/camera_filter_570/filter_camera.py",
+  "stack_launch_file": "/home/user/AI_driving/sotif_tests/gamma_only_ablation/stack_gamma_only.launch.py",
+  "camera_gap_limit_s": 0.2,
+  "camera_wall_silence_s": 3.0,
+  "odom_timeout_s": 2.5,
+  "reference_max_distance_m": 3.0,
+  "off_reference_invalid_m": 5.0,
+  "disallowed_running_nodes": [
+    "yolov8_node",
+    "motion_planner_node",
+    "simulation_sender_node",
+    "sotif_image_environment",
+    "teleop_twist_keyboard",
+    "lane_info_extractor_node",
+    "path_planner_node",
+    "sotif_adaptive_gamma_v3",
+    "sotif_camera_recovery",
+    "sotif_lane_tracking_v3_bridge",
+    "sotif_lane_tracking_v2_bridge",
+    "sotif_lane_prediction_bridge"
+  ],
+  "start_pose_verified": false,
+  "controller_reset_reviewed": false,
+  "reference_map_reviewed": false,
+  "control_topic": "/cmd_vel",
+  "vehicle_sdf": "src/simulation_pkg/models/prius_hybrid/model.sdf",
+  "wheel_footprint_reviewed": false,
+  "runtime_assets_reviewed": false,
+  "reference_trajectory_reviewed": false,
+  "spawn_pose_bounds": {
+    "x": [
+      -2.568994,
+      -2.52685
+    ],
+    "y": [
+      -22.750868,
+      -22.66658
+    ],
+    "z_m": 0.011641,
+    "yaw_rad": 1.563693
+  }
+}

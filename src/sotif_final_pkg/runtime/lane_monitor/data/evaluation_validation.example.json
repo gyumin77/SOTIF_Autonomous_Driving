@@ -1,0 +1,9 @@
+{
+  "map_sha256": "REPLACE_AFTER_VERIFICATION",
+  "geometry_sha256": "REPLACE_AFTER_VERIFICATION",
+  "lane2_band": null,
+  "lane_identity": {"verified": false, "evidence": ""},
+  "lane_region": {"verified": false, "evidence": ""},
+  "geometry": {"verified": false, "evidence": ""},
+  "alignment": {"verified": false, "evidence": ""}
+}

@@ -1,0 +1,21 @@
+#!/usr/bin/python3
+"""ROS2 executable adapter; the copied original node is not modified."""
+import os
+import sys
+from pathlib import Path
+from ament_index_python.packages import get_package_share_directory
+
+root = Path(get_package_share_directory("sotif_final_pkg"))/"runtime"
+role = Path(sys.argv[0]).name
+stack = root/"sotif_tests/camera_filter_r7_570"
+mapping = {
+    "environment_filter_node": (root/"sotif_tests/camera_filter_570/filter_camera.py", []),
+    "adaptive_gamma_node": (root/"sotif_tests/adaptive_gamma_v3/camera_adaptive_node.py", []),
+    "yolo_lane_node": (stack/"r7_original_yolo_runner.py", []),
+    "lane_maintenance_node": (stack/"r7_batch_stack.py", ["--role","controller"]),
+    "command_guard_node": (stack/"r7_batch_stack.py", ["--role","guard"]),
+}
+source, args = mapping[role]
+python = os.environ.get("R7_YOLO_PYTHON", "/usr/bin/python3") if role=="yolo_lane_node" else "/usr/bin/python3"
+os.chdir(root)
+os.execv(python, [python, "-B", "-u", str(source), *args, *sys.argv[1:]])
